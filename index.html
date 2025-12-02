@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Alerta de Produtos - WebApp Mobile</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
+<style>
+  html, body { margin:0; padding:0; height:100%; font-family: Arial, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  #controls {
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    padding:10px;
+    background:white;
+    box-shadow:0 2px 6px rgba(0,0,0,0.3);
+    z-index:1000;
+  }
+  #controls label { font-weight:bold; }
+  #controls select, #controls input, #controls button {
+    font-size:16px;
+    padding:8px;
+    border-radius:5px;
+    border:1px solid #ccc;
+    width:100%;
+    box-sizing:border-box;
+  }
+  #controls button { background:#28a745; color:white; border:none; font-weight:bold; cursor:pointer; }
+  #controls button:hover { background:#218838; }
+  #map { flex:1; }
+  .leaflet-popup-content { font-size:16px; }
+</style>
+</head>
+<body>
+
+<div id="controls">
+  <div>
+    <label for="city">Cidade:</label>
+    <select id="city">
+      <option value="">--Escolha--</option>
+      <option value="Mogi Mirim">Mogi Mirim</option>
+      <option value="Campinas">Campinas</option>
+      <option value="São Paulo">São Paulo</option>
+    </select>
+  </div>
+
+  <div>
+    <label for="product">Produto:</label>
+    <input type="text" id="product" placeholder="Digite o produto">
+  </div>
+
+  <button id="searchBtn">Buscar</button>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
+<script>
+let map, markers=[], userMarker=null, routeControl=null;
+let userLocation=null;
+
+const commerces = {
+  "Mogi Mirim": [
+    { name: "Padaria Doce Sabor", lat: -22.4271, lng: -46.9493, products:["Pão de Queijo","Café"] },
+    { name: "Mercado Central", lat:-22.4260, lng:-46.9450, products:["Arroz","Feijão","Café"] },
+    { name: "Loja Móveis Casa", lat:-22.4285, lng:-46.9480, products:[] },
+    { name: "Cafeteria Aroma", lat:-22.4290, lng:-46.9500, products:["Café","Bolo"] },
+    { name: "Livraria Saber", lat:-22.4250, lng:-46.9475, products:[] }
+  ]
+  // adicione outras cidades se quiser
+};
+
+function initMap(center=[-22.4271,-46.9493]){
+  if(!map){
+    map=L.map('map').setView(center,15);
+    L.tileLayer('https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+  } else {
+    map.setView(center,15);
+    markers.forEach(m=>map.removeLayer(m));
+    markers=[];
+    if(routeControl) map.removeControl(routeControl);
+  }
+}
+
+function distance(lat1, lon1, lat2, lon2){
+  const R=6371; const dLat=(lat2-lat1)*Math.PI/180; const dLon=(lon2-lon1)*Math.PI/180;
+  const a=Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return 2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a))*R;
+}
+
+document.getElementById("searchBtn").addEventListener("click", ()=>{
+  const city=document.getElementById("city").value;
+  const product=document.getElementById("product").value.trim().toLowerCase();
+  if(!city||!product) return alert("Selecione cidade e digite produto!");
+
+  initMap([commerces[city][0].lat, commerces[city][0].lng]);
+
+  let matched=commerces[city].filter(c=>c.products.some(p=>p.toLowerCase().includes(product)));
+  if(matched.length===0) return alert("Nenhum comércio com esse produto encontrado!");
+
+  if(navigator.geolocation){
+    navigator.geolocation.getCurrentPosition(pos=>{
+      userLocation=[pos.coords.latitude,pos.coords.longitude];
+
+      if(userMarker) map.removeLayer(userMarker);
+      userMarker=L.marker(userLocation,{icon:L.icon({iconUrl:'https://cdn-icons-png.flaticon.com/512/149/149059.png',iconSize:[30,30]})})
+        .addTo(map).bindPopup("Você está aqui").openPopup();
+
+      let nearest=null, minDist=Infinity;
+      matched.forEach(c=>{
+        const dist=distance(userLocation[0],userLocation[1],c.lat,c.lng);
+        if(dist<minDist){ minDist=dist; nearest=c; }
+      });
+
+      matched.forEach(c=>{
+        const marker=L.marker([c.lat,c.lng]).addTo(map)
+          .bindPopup(`<strong>${c.name}</strong><br>Produto: ${product}<br>${c===nearest? "<b>Mais próximo!</b>":""}`);
+        markers.push(marker);
+      });
+
+      map.setView([nearest.lat,nearest.lng],16);
+
+      if(routeControl) map.removeControl(routeControl);
+      routeControl=L.Routing.control({
+        waypoints:[L.latLng(userLocation[0],userLocation[1]), L.latLng(nearest.lat,nearest.lng)],
+        routeWhileDragging:false,
+        showAlternatives:false
+      }).addTo(map);
+
+    }, err=>alert("Não foi possível obter sua localização. Verifique permissão e HTTPS."));
+  } else {
+    matched.forEach(c=>{
+      const marker=L.marker([c.lat,c.lng]).addTo(map)
+        .bindPopup(`<strong>${c.name}</strong><br>Produto: ${product}`);
+      markers.push(marker);
+    });
+    map.setView([matched[0].lat,matched[0].lng],16);
+  }
+});
+</script>
+</body>
+</html>
